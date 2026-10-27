@@ -1,0 +1,22 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Local files
+local/*
+!local/.gitkeep
+
+# Data
+data/*
+!data/.gitkeep
+
+.DS_Store
+.ipynb_checkpoints/
+.vscode

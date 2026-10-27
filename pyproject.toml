@@ -1,0 +1,21 @@
+[project]
+name = "mia-gradicon"
+version = "0.1.0"
+description = "MIA project: study of the GradICON paper on image registration"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
+    "ipywidgets>=8.1.9",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
