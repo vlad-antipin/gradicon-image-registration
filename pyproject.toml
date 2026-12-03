@@ -4,7 +4,15 @@ version = "0.1.0"
 description = "MIA project: study of the GradICON paper on image registration"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "elasticdeform>=0.5.1",
+    "icon-registration>=1.1.9",
+    "matplotlib>=3.11.2",
+    "numpy>=2.4.6",
+    "pillow>=13.0.0",
+    "scikit-image>=0.26.0",
+    "unigradicon>=1.0.6",
+]
 
 [build-system]
 requires = ["setuptools"]
@@ -19,3 +27,5 @@ dev = [
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.uv]
+no-binary-package = ["elasticdeform"]
