@@ -1,0 +1,501 @@
+% MIA exam talk, Tue 15 Dec 2026, 13:00-17:30, visio, recorded. 10 min talk, 5-10 min questions, then the MCQ.
+% Paper #34: Tian, Greer et al., "GradICON: Approximate Diffeomorphisms via Gradient Inverse Consistency", CVPR 2023.
+% Mirrors the report (../report/main.tex), same order and numbers.
+%
+%   Build:   ./build.sh  (--watch, --figs refreshes fig/ours/ from ../claude-draft/results/figs/)
+%   Figures: fig/paper/ = vector crops of the paper (fig/crops.txt); fig/ours/ = our runs.
+%   Old scaffold (26 Nov): old/gradicon-talk-scaffold-26nov.tex
+%
+% SPEAKER NOTES = the % comments above each frame:
+%   SAY        what to say, in order
+%   ASKED      likely question -> short answer
+%   ORAL       good to say, not on the slide
+%   CUT        drop this frame first if late (CUT 1 first, then CUT 2)
+% The number in each header is the number printed bottom right of that slide.
+%
+% TIMING, about 10 min: intro 0.5 | background 1.5 | method 2.5 | paper + reproduction 2.5 | beyond 1.5 |
+% after 0.75 | summary 0.5. If late: CUT 1, CUT 2.
+% The Q&A is Pennec's ground: penalised vs by construction (backup "Penalised or by construction").
+
+\documentclass[aspectratio=169]{beamer}
+\usetheme{moloch}
+\graphicspath{{fig/paper/}{fig/ours/}}
+
+\usepackage{tikz}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+
+% \src{...}  small grey source line, bottom left
+\newcommand{\src}[1]{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=south west,inner sep=0pt,font=\tiny,text=gray]
+      at ([xshift=4mm,yshift=2.5mm]current page.south west) {#1};
+  \end{tikzpicture}}
+% \points{\item ...}  short lines under or next to a figure
+\newcommand{\points}[1]{%
+  \par\vspace{1.5mm}%
+  {\footnotesize
+   \begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}#1\end{itemize}}}
+\newcommand{\backup}{\begin{frame}[standout]Backup\end{frame}}
+
+\newcommand{\PhiAB}{\Phi^{AB}}
+\newcommand{\PhiBA}{\Phi^{BA}}
+\newcommand{\Id}{\mathrm{Id}}
+\newcommand{\folds}{\%|J|}
+
+\title{GradICON: Approximate Diffeomorphisms via Gradient Inverse Consistency}
+\subtitle{Tian, Greer et al., CVPR 2023}
+\author{Vladislav Antipin}
+\date{15 December 2026}
+
+\begin{document}
+\maketitle
+
+% ===========================================================================
+\section{Background}
+
+% -- 1. Deformable registration ---------------------------------------------------------------
+% SAY: find Phi_AB so that I_A o Phi_AB looks like I_B. Uses: organ motion, follow-up of one patient,
+%   common coordinate system. We want the map regular, ideally a diffeomorphism: invertible, no folds,
+%   det of the Jacobian = local volume change. The paper's promise is this figure: knee MR, brain MR,
+%   lung CT, one network design, one loss, one lambda.
+% ASKED "why a diffeomorphism and not a homeomorphism?" -> topology only needs a homeomorphism;
+%   differentiability adds the Jacobian, so volume change per voxel (what atrophy maps use).
+% ASKED "is a diffeomorphism always wanted?" -> no: sliding organs, resection, new lesions (slide 10).
+\begin{frame}{Deformable registration}
+  \begin{columns}[c]
+    \begin{column}{0.46\textwidth}
+      \centering\includegraphics[height=0.72\textheight]{fig1}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \points{
+        \item find $\PhiAB$ such that $I^A\circ\PhiAB\approx I^B$
+        \item wanted: a regular map, ideally a diffeomorphism
+        \item GradICON: same network, loss and $\lambda$ for knee MR, brain MR and lung CT
+      }
+    \end{column}
+  \end{columns}
+  \src{Tian et al., CVPR 2023, Fig.~1}
+\end{frame}
+
+% -- 2. Transformation models -----------------------------------------------------------------
+% SAY: two ways to get regularity. Displacement field u, smoothness penalty on grad u or its second
+%   derivatives: cheap, but nothing prevents folds under large deformation. Flow: integrate a velocity,
+%   time-varying (LDDMM) or stationary (SVF, exp by scaling and squaring, the course): diffeomorphic by
+%   construction, with inverse exp(-v) and a log. Learned registration keeps the same losses but optimises
+%   network weights over a population: one forward pass per new pair.
+% ORAL: exp(v) != Id + v beyond first order; "compose, don't add" (Pennec).
+% ASKED "nonparametric, but a network has parameters?" -> it qualifies the transformation (one
+%   displacement per voxel), not the predictor.
+% ASKED "isn't learned registration also numerical optimisation?" -> yes, over a mapping from pairs to
+%   maps instead of one map. Instance optimisation (IO) = fine-tune on the test pair with the same
+%   unsupervised loss, no labels, so fair, but slower.
+\begin{frame}{Transformation models}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \textbf{Displacement field}\par\footnotesize\vspace{1mm}
+      $\Phi=\Id+u$\par
+      penalty on $\nabla u$ (diffusion) or $\nabla^2u$ (bending)\par
+      cheap, can fold
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \textbf{Flow of a velocity field}\par\footnotesize\vspace{1mm}
+      LDDMM; SVF: $\Phi=\exp(v)$ by scaling and squaring\par
+      diffeomorphic by construction, inverse $\exp(-v)$, logarithm\par
+      one integration per evaluation
+    \end{column}
+  \end{columns}
+  \vspace{6mm}
+  \textbf{Learned registration}\par\footnotesize\vspace{1mm}
+  same losses, optimised over network weights on a population\par
+  one forward pass per pair; optional instance optimisation (IO) on the test pair
+\end{frame}
+
+% -- 3. ICON --------------------------------------------------------------------------------
+% SAY: ICON (same group, 2021): no spatial regulariser, only inverse consistency, at random off-grid
+%   points. Exact inverse consistency does NOT imply regularity. Regularity comes from the network being
+%   imperfect: model its error as white noise, the expected loss contains an H1-type term. Drawbacks:
+%   slow convergence, penalty to schedule at high resolution. GradICON fixes this.
+% ORAL: their counter-example (pair-wise optimisation gives irregular maps).
+% CUT 2: merge into slide 2 in one sentence ("ICON: inverse consistency as the only regulariser").
+\begin{frame}{ICON}
+  \centering
+  \vspace{2mm}
+  $\displaystyle \mathcal{L}_{\mathrm{ICON}}=\big\|\PhiAB\circ\PhiBA-\Id\big\|_2^2$
+  \vspace{3mm}
+  \points{
+    \item inverse consistency as the only regulariser, at random off-grid points
+    \item exact inverse consistency does not imply regularity
+    \item regularity comes from the network's error: an implicit $H^1$-type penalty
+    \item slow convergence; the penalty must be scheduled at high resolution
+  }
+  \src{Greer et al., ICCV 2021}
+\end{frame}
+
+% ===========================================================================
+\section{GradICON}
+
+% -- 4. The loss ----------------------------------------------------------------------------
+% SAY: the paper is one change: penalise the Jacobian of the round trip, not the round trip. Still zero
+%   for any exact inverse pair. A translation of the round trip is free; the two similarity terms pay for
+%   it (unless the images are periodic). Jacobian by finite differences at random points (right).
+% ASKED "why finite differences, not autograd?" -> autograd w.r.t. x needs a second-order backward pass;
+%   two extra map evaluations are cheaper. It is computed at every step, it is part of the loss.
+\begin{frame}{The loss}
+  \centering
+  \vspace{1mm}
+  $\displaystyle \mathcal{L}=\mathcal{L}_{\mathrm{sim}}(I^A\circ\PhiAB,I^B)+\mathcal{L}_{\mathrm{sim}}(I^B\circ\PhiBA,I^A)
+   +\lambda\,\big\|\nabla(\PhiAB\circ\PhiBA)-I\big\|_F^2$
+  \vspace{2mm}
+  \begin{columns}[c]
+    \begin{column}{0.55\textwidth}
+      \points{
+        \item zero for any exactly inverse pair, as for ICON
+        \item a translation of the round trip is not penalised; the similarity terms are
+        \item LNCC (window 5), $\lambda=1.5$
+        \item finite differences, $\Delta x=10^{-3}$, at random points
+      }
+    \end{column}
+    \begin{column}{0.4\textwidth}
+      \centering\includegraphics[height=0.42\textheight]{fig17d}
+    \end{column}
+  \end{columns}
+  \src{Tian et al., Eq.~(13) and Fig.~17d}
+\end{frame}
+
+% -- 5. Implicit regularisation ---------------------------------------------------------------
+% SAY: same argument as ICON. Network error = white noise on the Jacobians, expand at order eps^2.
+%   Near the identity, (I + grad u)^-1 ~ I - grad u: contains the H1 seminorm. As det -> 0 the inverse
+%   blows up: folds cost much more than under H1. Then my two reservations (bullets 3-4).
+% ORAL (yours, from Zotero): (1) the expansion drops eps * grad^2 Phi_AB * n_BA; it needs
+%   |grad^2 Phi| |n| << |grad n|, i.e. the true map does not bend sharply at voxel scale. (2) Phi_AB and
+%   Phi_BA come from the same network with swapped inputs: errors likely correlated, the cross term
+%   survives. -> "it explains, it does not prove".
+% ORAL: why faster than ICON: authors "do not yet have a clear explanation". Hints: translations free;
+%   the H1-type term hits high frequencies (folds), leaves low ones (shift, slow stretch) to similarity.
+% ASKED details -> backup "Implicit regularisation: the assumptions".
+\begin{frame}{Implicit regularisation}
+  \centering
+  $\displaystyle \mathbb{E}\big[\mathcal{L}_{\mathrm{GradICON}}\big]\approx\varepsilon^2\Big(
+   \big\|(\nabla\PhiAB)^{-1}\sqrt{\det\nabla\PhiAB}\big\|_F^2+\big\|(\nabla\PhiBA)^{-1}\big\|_F^2\Big)$
+  \points{
+    \item near the identity, $(I+\nabla u)^{-1}\approx I-\nabla u$: contains $\|\nabla u\|^2$
+    \item as $\det\nabla\Phi\to0$ the penalty grows without bound
+    \item assumes a map that does not bend at the scale of a voxel
+    \item assumes independent errors for $\PhiAB$ and $\PhiBA$, predicted by the same network
+  }
+  \src{Tian et al., Eq.~(10)}
+\end{frame}
+
+% -- 6. Network and training -------------------------------------------------------------------
+% SAY: U-Nets composed by two operators. Down: predict at half resolution. TS: a second network
+%   registers the warped source, maps composed. Stage1 = three resolutions, Stage2 = one more
+%   full-resolution step. Loss only on the final map, coarse nets learn through backprop, no per-scale
+%   weights. Same protocol for every dataset. No affine pre-alignment: the coarse levels absorb it.
+% ORAL (yours): "it just hides the affine step" -> yes, absorbed, not removed. Dataset-specific choices
+%   remain: intensity window, masking outside lungs / brain, augmentation for lung.
+% ASKED "why Stage2?" -> one more full-res step, 3.26 -> 3.18 mm on DirLab (backup "Ablation on DirLab").
+\begin{frame}{Network and training}
+  \begin{columns}[c]
+    \begin{column}{0.52\textwidth}
+      \centering\includegraphics[width=\linewidth]{fig2}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \points{
+        \item $\mathrm{Down}$: prediction at half resolution
+        \item $\mathrm{TS}$: correction on the warped image, maps composed
+        \item loss on the final map only
+        \item Adam $5\cdot10^{-5}$, $\lambda=1.5$, 50k iterations per stage, all datasets
+        \item no affine pre-alignment
+      }
+    \end{column}
+  \end{columns}
+  \src{Tian et al., Fig.~2}
+\end{frame}
+
+% ===========================================================================
+\section{Experiments}
+
+% -- 7. 2D experiments of the paper ------------------------------------------------------------
+% SAY: top, Fig. 3: lambda swept for four regularisers; for the same fold rate, GradICON keeps the best
+%   similarity, ICON the worst. Bottom, Fig. 4: lambda chosen for similar fold rates; GradICON converges
+%   much faster. Both on the training set, one run per setting.
+% ASKED "why does %|J| go up in Fig. 4?" -> the untrained net predicts ~identity, no folds; folds appear
+%   as it learns to deform, then lambda caps them. Our panel (c) shows the same.
+% CUT 1: skip, say "the paper shows two things" on slide 8.
+\begin{frame}{2D experiments of the paper}
+  \centering
+  \includegraphics[width=0.62\linewidth]{fig3}\par\vspace{1mm}
+  \includegraphics[width=0.62\linewidth]{fig4}
+  \points{
+    \item top: $\folds$ against dissimilarity, $\lambda$ swept, four regularisers
+    \item bottom: dissimilarity and $\folds$ during training, ICON and GradICON
+  }
+  \src{Tian et al., Fig.~3 and Fig.~4}
+\end{frame}
+
+% -- 8. 2D reproduction ----------------------------------------------------------------------
+% SAY: authors' library and settings, on a laptop (Apple M4). (b, c) = Fig. 4: holds. Triangles 0.57 vs
+%   0.74 for ICON, DRIVE 0.59 vs 0.77, folds of the same order. (a) = Fig. 3 on a coarse grid
+%   (5 lambdas, 10 epochs instead of 13 and 60), plus an SVF network (the course's model): ordering
+%   holds; at ~1e-3 % folds GradICON 0.58, diffusion 0.70; SVF has no folds and is as accurate.
+% ORAL: DRIVE values higher than the paper's (~0.4): their DRIVE copy is gone, pairs rebuilt from the
+%   original masks. Bending energy: its lambda0 too weak at 10 epochs, not comparable, do not comment.
+% ASKED "so why not always use an SVF?" -> on these simple shapes it costs nothing; in 3D the
+%   integration costs memory and time, and the paper's claim is about the protocol, not the model.
+\begin{frame}{2D reproduction}
+  \centering
+  \includegraphics[width=\linewidth]{repro-2d}
+  \points{
+    \item authors' code and settings, one laptop (Apple M4), one seed
+    \item (b, c) final dissimilarity: Triangles 0.57 against 0.74 for ICON; DRIVE 0.59 against 0.77
+    \item (a) 5 values of $\lambda$, 10 epochs; at $\folds\approx10^{-3}$: GradICON 0.58, diffusion 0.70
+    \item SVF network, diffeomorphic by construction: no folds, 0.57--0.59
+  }
+\end{frame}
+
+% -- 9. 3D results ------------------------------------------------------------------------------
+% SAY: left, the paper on DirLab (lung CT, 300 landmarks per pair, 10 pairs): 1.93 mm in one forward pass,
+%   1.31 with IO; best learned method, optimisation methods still ahead (0.83 / 0.96). Right, ours: the
+%   released networks on the one public pair: same range, no folds, 14 s (18 min with IO).
+% ORAL: one pair, do not compare decimals with a 10-pair mean. Baselines copied from their papers
+%   (other training data, pre-alignment, no std, no test, yet "significantly").
+% ASKED "OAI / HCP?" -> backup "Released networks on public data" and the Tab. 2 backups.
+% ASKED "capture range?" -> how far a structure can be and still pull towards its match; LNCC window
+%   ~5 voxels; coarse levels widen it.
+\begin{frame}{3D results}
+  \begin{columns}[c]
+    \begin{column}{0.5\textwidth}
+      \centering\includegraphics[height=0.72\textheight]{tab2-dirlab}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \centering\footnotesize
+      DirLab copd1, released networks\par\vspace{1mm}
+      \begin{tabular}{@{}lcc@{}}
+        \toprule
+        & mTRE (mm) & $\folds$ \\
+        \midrule
+        initial & 26.33 & -- \\
+        GradICON, lung & 1.87 / 1.46 & 0 \\
+        + IO (50 steps) & 1.38 / 1.11 & 0.0024 \\
+        uniGradICON & 2.08 / 1.47 & 0 \\
+        \bottomrule
+      \end{tabular}
+      \points{
+        \item one pair of ten; both directions
+        \item 14\,s per pair, 18\,min with IO
+      }
+    \end{column}
+  \end{columns}
+  \src{Left: Tian et al., Table~2. Right: ours, Apple M4}
+\end{frame}
+
+% ===========================================================================
+\section{Beyond the paper}
+
+% -- 10. Pairs outside the model -----------------------------------------------------------------
+% SAY: the paper tests pairs where a diffeomorphism is the right model. Four built pairs, the 2D network.
+%   Columns: A, B, warped A, det(grad Phi), inverse-consistency error.
+%   1 lesion appears: no diffeomorphism creates matter; mild expansion, no folds, IC error peaks there.
+%   2 lesion moves: a diffeomorphism matching the images exists (uniform inside), but it is the wrong
+%     correspondence: the tissue is dragged up to 15 px, the right answer is the identity.
+%   3 contact: closing the gap needs infinite compression; rings deformed, residual, no folds.
+%   4 inverted contrast: LNCC is sign-sensitive, 37% folds. Outside the paper's scope.
+%   Message: no folds does not mean correct. det and IC error as heatmaps show where.
+% ORAL: masking the lesion out of LNCC during 50 IO steps changes almost nothing (15.51 vs 15.45 px).
+%   Lecturer: "mark the region as without correspondence" -> needs the mask at training time or an
+%   outlier model in the similarity.
+% ASKED "what would you give a clinician?" -> the det map and the IC error map, which the method
+%   produces anyway (your "distortion heatmap").
+\begin{frame}{Pairs outside the model}
+  \begin{columns}[c]
+    \begin{column}{0.5\textwidth}
+      \centering\includegraphics[height=0.8\textheight]{stress-2d}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \points{
+        \item lesion appears: no diffeomorphism creates it; no folds
+        \item lesion moves: a matching diffeomorphism exists but drags the tissue, up to 15 px
+        \item contact: would need infinite compression; residual, no folds
+        \item inverted contrast: LNCC depends on the sign; 37\% folds
+      }
+      \vspace{2mm}
+      {\footnotesize columns: $A$, $B$, $A\circ\PhiAB$, $\det\nabla\PhiAB$, $|\PhiAB\circ\PhiBA-\Id|$}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ===========================================================================
+\section{After GradICON}
+
+% -- 11. After GradICON ------------------------------------------------------------------------
+% SAY: the group kept the regulariser and changed the rest. ConstrICON: exact inverse consistency by
+%   construction. NePhi: neural-field deformation, same penalty. uniGradICON: one network trained on a
+%   composite of public datasets, competitive zero-shot. multiGradICON: multimodal (squared LNCC, ignores
+%   the sign; randomised loss; MIND-SSC for IO). Figure: our inverted brain; uni squeezes the brainstem,
+%   multi gives a plausible map, both one forward pass.
+% ORAL: ConstrICON and NePhi are other students' projects (#5, #8): one sentence each.
+% ASKED "other approaches?" -> SynthMorph (synthetic label maps, any contrast), neural fields per pair
+%   (Sun 2024), MUSA (bone vs soft tissue, posture then residual). Backup "Related methods".
+\begin{frame}{After GradICON}
+  \centering
+  \includegraphics[width=\linewidth]{hcp-inverted}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \points{
+        \item ConstrICON (2023): exact inverse consistency by construction
+        \item NePhi (2024): neural-field deformation, same penalty
+      }
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \points{
+        \item uniGradICON (2024): one network for many datasets
+        \item multiGradICON (2024): multimodal, squared LNCC
+      }
+    \end{column}
+  \end{columns}
+  \src{Figure: ours, HCP brain pair, target contrast inverted, released networks, no IO}
+\end{frame}
+
+% -- 12. Summary ----------------------------------------------------------------------------------
+% SAY: left what holds, right what it does not give. The Pennec point: a GradICON map is a displacement
+%   field: approximate inverse (Phi_BA), composition, but no velocity field, so no log, no means, no
+%   parallel transport, no extrapolation of a progression. Fix: fit an SVF afterwards, or use an SVF
+%   network (slide 8 shows it works in 2D).
+% ASKED "limitations addressed later?" -> multimodal yes (multiGradICON); piecewise diffeomorphisms
+%   (sliding) not found.
+\begin{frame}{Summary}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \textbf{Holds}
+      \points{
+        \item a one-line change of the regulariser gives regular maps
+        \item faster than ICON; reproduced in 2D
+        \item one protocol for lung, knee and brain
+      }
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \textbf{Limits}
+      \points{
+        \item approximately diffeomorphic: no velocity field, no logarithm
+        \item intensity-based, no notion of missing correspondence
+        \item theory under a white-noise error model
+      }
+    \end{column}
+  \end{columns}
+  \vspace{5mm}
+  {\footnotesize\color{gray} This study: one laptop, one seed, coarse $\lambda$ grid, one DirLab pair, synthetic 2D tests.}
+\end{frame}
+
+\begin{frame}[standout]
+  Thank you\par\vspace{4mm}
+  {\footnotesize\url{github.com/vlad-antipin/gradicon-image-registration}}
+\end{frame}
+
+% ===========================================================================
+\appendix
+\backup
+
+% Pennec's likeliest question: "what can you do with a GradICON map that you can do with an SVF?"
+% -> table. Add: "diffeomorphic" for an SVF holds in the continuum; on a grid, scaling and squaring
+%   can still produce rare folds (our SVF: 0.0005% at the smallest lambda).
+\begin{frame}{Penalised or by construction}
+  \centering\footnotesize
+  \begin{tabular}{@{}lll@{}}
+    \toprule
+    & GradICON & SVF, $\Phi=\exp(v)$ \\
+    \midrule
+    map & displacement field & flow of a stationary velocity \\
+    folds & rare, penalised & none, up to discretisation \\
+    inverse & approximate, $\PhiBA$ & $\exp(-v)$ \\
+    composition & yes & yes \\
+    logarithm, mean, parallel transport & no & yes \\
+    extrapolation of a progression & no & $\exp(tv)$ \\
+    cost & one forward pass & integration (scaling and squaring) \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+% If asked about the derivation. Both reservations are yours (Zotero p.4).
+\begin{frame}{Implicit regularisation: the assumptions}
+  \footnotesize
+  \begin{itemize}
+    \item model: $\nabla\Phi_\theta=\nabla\Phi+\varepsilon\nabla n$ around an exactly inverse pair, $n$ white noise
+    \item expansion of $\nabla(\PhiAB_\theta\circ\PhiBA_\theta)$ at first order in $\varepsilon$ drops
+      $\varepsilon\,\nabla^2\PhiAB\,n^{BA}$: needs $\|\nabla^2\PhiAB\|\,\|n\|\ll\|\nabla n\|$
+    \item expectation: the cross term vanishes if $n^{AB}$ and $n^{BA}$ are independent
+    \item result, Eq.~(10): an $H^1$-type penalty on the inverse Jacobians
+    \item $\PhiAB$ and $\PhiBA$ come from the same network with swapped inputs: independence is a convenience
+  \end{itemize}
+  \src{Tian et al., Sec.~3.3 and App.~A}
+\end{frame}
+
+% Affine augmentation is the largest single gain after the bigger U-Net. %|J| tiny in every row.
+\begin{frame}{Ablation on DirLab}
+  \centering
+  \includegraphics[height=0.6\textheight]{tab1}
+  \points{
+    \item larger U-Net 17.6 to 5.4\,mm; affine augmentation 3.18 to 1.93\,mm; IO 1.31\,mm
+    \item $\folds$ below 0.0015\% in every row
+  }
+  \src{Tian et al., Table~1}
+\end{frame}
+
+\begin{frame}{OAI knees}
+  \centering
+  \includegraphics[height=0.72\textheight]{tab2-oai}
+  \src{Tian et al., Table~2}
+\end{frame}
+
+% SynthMorph was trained on HCP-Aging, a different subset: not fully comparable.
+\begin{frame}{HCP brains}
+  \centering
+  \includegraphics[width=0.6\linewidth]{tab2-hcp}
+  \points{
+    \item Dice 80.5 with IO against 79.8 for SynthMorph; $\folds$ 0.0004\% against 0.30\%
+  }
+  \src{Tian et al., Table~2}
+\end{frame}
+
+% No segmentations for our HCP / OAI samples, so no Dice: folds only.
+\begin{frame}{Released networks on public data}
+  \centering\footnotesize
+  \begin{tabular}{@{}llcccc@{}}
+    \toprule
+    Data & Network & mTRE (mm) & $\folds$ & time (s) & paper \\
+    \midrule
+    DirLab copd1 & none (initial)        & 26.33          & --     & --    & 23.36 \\
+                 & GradICON, lung        & 1.87 / 1.46    & 0      & 14    & 1.93 \\
+                 & GradICON, lung + IO   & 1.38 / 1.11    & 0.0024 & 1079  & 1.31 \\
+                 & uniGradICON           & 2.08 / 1.47    & 0      & 12    & -- \\
+    \midrule
+    HCP, 2 brains & GradICON, brain      & --             & 0.00004 & 15   & Dice 78.7 \\
+                  & uniGradICON          & --             & 0.0002 & 13    & -- \\
+    OAI, 2 knees  & GradICON, knee       & --             & 0.045  & 8     & Dice 70.1 \\
+                  & uniGradICON          & --             & 0.99   & 11    & -- \\
+    \bottomrule
+  \end{tabular}
+  \src{Ours, Apple M4. Paper: Tab.~2, means over the test sets}
+\end{frame}
+
+\begin{frame}{Related methods}
+  \centering\scriptsize
+  \begin{tabular}{@{}lllll@{}}
+    \toprule
+    Method & Transformation & Regularity & Training & Modalities \\
+    \midrule
+    LDDMM, SVF & flow & by construction & none (per pair) & mono / multi \\
+    VoxelMorph (SVF) & SVF & by construction & one task & mono \\
+    SynthMorph & SVF & by construction & synthetic & any contrast \\
+    ICON & displacement & IC penalty & one task & mono \\
+    GradICON & displacement & gradient-IC penalty & one task, fixed protocol & mono \\
+    ConstrICON & Lie group, composed & exact IC & one task & mono \\
+    NePhi & neural field & gradient-IC penalty & one task or per pair & mono \\
+    uniGradICON & displacement & gradient-IC penalty & many tasks & mono \\
+    multiGradICON & displacement & gradient-IC penalty & many tasks & mono, multi \\
+    \bottomrule
+  \end{tabular}
+  \src{IC: inverse consistency}
+\end{frame}
+
+\end{document}
