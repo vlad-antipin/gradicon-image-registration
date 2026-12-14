@@ -36,7 +36,7 @@ Then `notebooks/reproduction.ipynb`, and the report figures:
 
 ```sh
 uv run scripts/fig_repro2d.py      # Fig. 3 and Fig. 4
-uv run scripts/fig_stress.py       # 2D pairs without a diffeomorphic solution
+uv run scripts/fig_stress.py       # 2D pairs outside the model (--recompute to register again)
 uv run scripts/fig_inverted3d.py   # HCP with inverted contrast, uniGradICON and multiGradICON
 ```
 
